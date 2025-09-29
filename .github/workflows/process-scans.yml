@@ -1,0 +1,304 @@
+name: Process Scanned Photos
+
+on:
+    push:
+        paths:
+            - "Album*/**/*.png"
+            - "Album*/**/*.tiff"
+            - "Album*/**/*.jpg"
+    pull_request:
+        paths:
+            - "Album*/**/*.png"
+            - "Album*/**/*.tiff"
+            - "Album*/**/*.jpg"
+    workflow_dispatch:
+        inputs:
+            album_folder:
+                description: "Specific album folder to process (e.g., Album1)"
+                required: false
+                type: string
+
+jobs:
+    validate-scans:
+        runs-on: ubuntu-latest
+        name: Validate Photo Quality
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+              with:
+                  lfs: true
+
+            - name: Setup ImageMagick
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y imagemagick
+
+            - name: Validate image quality
+              run: |
+                  python << 'EOF'
+                  import os
+                  from PIL import Image
+
+                  def check_image_quality(image_path):
+                      try:
+                          with Image.open(image_path) as img:
+                              width, height = img.size
+                              dpi = img.info.get('dpi', (72, 72))
+                              
+                              # Check minimum DPI (300 for photos)
+                              min_dpi = min(dpi) if isinstance(dpi, tuple) else dpi
+                              if min_dpi < 200:  # Allow some tolerance
+                                  print(f"⚠️  WARNING: {image_path} has low DPI: {min_dpi}")
+                                  return False
+                              
+                              # Check minimum dimensions for photos
+                              if width < 800 or height < 600:
+                                  print(f"⚠️  WARNING: {image_path} has small dimensions: {width}x{height}")
+                                  return False
+                              
+                              print(f"✅ PASS: {image_path} - {width}x{height} @ {min_dpi} DPI")
+                              return True
+                              
+                      except Exception as e:
+                          print(f"❌ ERROR: Cannot process {image_path}: {e}")
+                          return False
+
+                  # Find all image files
+                  valid_count = 0
+                  total_count = 0
+
+                  for root, dirs, files in os.walk('.'):
+                      if 'Album' in root:
+                          for file in files:
+                              if file.lower().endswith(('.png', '.jpg', '.jpeg', '.tiff')):
+                                  image_path = os.path.join(root, file)
+                                  total_count += 1
+                                  if check_image_quality(image_path):
+                                      valid_count += 1
+
+                  print(f"\n📊 SUMMARY: {valid_count}/{total_count} photos passed quality check")
+
+                  if valid_count < total_count:
+                      print("⚠️  Some photos failed quality check. Consider re-scanning at higher DPI.")
+                      exit(1)
+                  EOF
+
+    optimize-images:
+        runs-on: ubuntu-latest
+        name: Optimize Photos
+        needs: validate-scans
+        if: success()
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+              with:
+                  lfs: true
+
+            - name: Setup ImageMagick
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y imagemagick
+
+            - name: Remove background and optimize PNG images
+              run: |
+                  echo "🗜️  Optimizing PNG photos and removing background..."
+
+                  total_saved = 0
+                  processed = 0
+
+                  for image in $(find Album* -name "*.png" 2>/dev/null); do
+                    if [ -f "$image" ]; then
+                      original_size=$(stat -f%z "$image" 2>/dev/null || stat -c%s "$image")
+                      
+                      # Remove background and optimize PNG
+                      magick "$image" -trim +repage -background white -alpha off -define png:compression-level=9 -define png:compression-filter=5 "$image"
+                      
+                      new_size=$(stat -f%z "$image" 2>/dev/null || stat -c%s "$image")
+                      saved=$((original_size - new_size))
+                      
+                      if [ $saved -gt 0 ]; then
+                        saved_mb=$(echo "scale=2; $saved / 1048576" | bc 2>/dev/null || echo "0")
+                        echo "📦 $image: saved ${saved_mb}MB"
+                        total_saved=$((total_saved + saved))
+                      fi
+                      
+                      processed=$((processed + 1))
+                    fi
+                  done
+
+                  total_saved_mb=$(echo "scale=2; $total_saved / 1048576" | bc 2>/dev/null || echo "0")
+                  echo "✅ Optimized $processed photos, total space saved: ${total_saved_mb}MB"
+
+    generate-metadata:
+        runs-on: ubuntu-latest
+        name: Generate Metadata
+        needs: optimize-images
+        if: success()
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+              with:
+                  lfs: true
+
+            - name: Setup Python
+              uses: actions/setup-python@v4
+              with:
+                  python-version: "3.11"
+
+            - name: Generate project metadata
+              run: |
+                  python << 'EOF'
+                  import os
+                  import json
+                  from datetime import datetime
+                  import glob
+
+                  def analyze_album_folder(album_path):
+                      """Analyze an album folder and generate metadata"""
+                      album_name = os.path.basename(album_path)
+                      
+                      # Count files
+                      image_files = glob.glob(f"{album_path}/**/*.png", recursive=True)
+                      image_files.extend(glob.glob(f"{album_path}/**/*.jpg", recursive=True))
+                      image_files.extend(glob.glob(f"{album_path}/**/*.jpeg", recursive=True))
+                      image_files.extend(glob.glob(f"{album_path}/**/*.tiff", recursive=True))
+                      
+                      # Calculate total size
+                      total_size = 0
+                      for file in image_files:
+                          if os.path.exists(file):
+                              total_size += os.path.getsize(file)
+                      
+                      return {
+                          "album_name": album_name,
+                          "album_folder": album_name,
+                          "photo_count": len(image_files),
+                          "total_size_mb": round(total_size / (1024 * 1024), 2),
+                          "last_updated": datetime.now().isoformat(),
+                          "status": "processed" if len(image_files) > 0 else "empty"
+                      }
+
+                  # Generate metadata for all album folders
+                  metadata = {
+                      "project_name": "Scanare Album Foto",
+                      "description": "Digitalizarea pozelor din albume foto",
+                      "generated_date": datetime.now().isoformat(),
+                      "albums": []
+                  }
+
+                  # Find all Album folders
+                  album_folders = sorted([d for d in os.listdir('.') if d.startswith('Album') and os.path.isdir(d)])
+
+                  total_photos = 0
+                  total_size = 0
+
+                  for album_folder in album_folders:
+                      album_data = analyze_album_folder(album_folder)
+                      metadata["albums"].append(album_data)
+                      
+                      total_photos += album_data["photo_count"]
+                      total_size += album_data["total_size_mb"]
+                      
+                      print(f"📁 {album_folder}: {album_data['photo_count']} photos, {album_data['total_size_mb']} MB")
+
+                  metadata["summary"] = {
+                      "total_albums": len(album_folders),
+                      "total_photos": total_photos,
+                      "total_size_mb": round(total_size, 2)
+                  }
+
+                  # Save metadata
+                  with open('project_metadata.json', 'w', encoding='utf-8') as f:
+                      json.dump(metadata, f, indent=2, ensure_ascii=False)
+
+                  print(f"\n📊 PROJECT SUMMARY:")
+                  print(f"   Albums: {metadata['summary']['total_albums']}")
+                  print(f"   Photos: {metadata['summary']['total_photos']}")
+                  print(f"   Total Size: {metadata['summary']['total_size_mb']} MB")
+                  EOF
+
+            - name: Upload metadata
+              uses: actions/upload-artifact@v4
+              with:
+                  name: project-metadata
+                  path: project_metadata.json
+                  retention-days: 90
+
+    update-readme:
+        runs-on: ubuntu-latest
+        name: Update Documentation
+        needs: generate-metadata
+        if: success()
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+              with:
+                  lfs: true
+
+            - name: Download metadata
+              uses: actions/download-artifact@v4
+              with:
+                  name: project-metadata
+                  path: .
+
+            - name: Update README with current status
+              run: |
+                  python << 'EOF'
+                  import json
+                  import re
+                  from datetime import datetime
+
+                  # Load metadata
+                  with open('project_metadata.json', 'r', encoding='utf-8') as f:
+                      metadata = json.load(f)
+
+                  # Read current README
+                  with open('README.md', 'r', encoding='utf-8') as f:
+                      readme_content = f.read()
+
+                  # Generate status section
+                  status_section = "## Status Proiect\n\n"
+
+                  for album_data in metadata['albums']:
+                      album_name = album_data['album_name']
+                      status = "✅" if album_data['status'] == 'processed' else "🔄" if album_data['photo_count'] > 0 else "⭕"
+                      status_section += f"- [{status}] {album_name} - {album_data['photo_count']} poze, {album_data['total_size_mb']} MB\n"
+
+                  status_section += f"\n**Ultima actualizare:** {datetime.now().strftime('%d %B %Y')}\n"
+                  status_section += f"**Total:** {metadata['summary']['total_photos']} poze, {metadata['summary']['total_size_mb']} MB\n"
+
+                  # Replace the status section in README
+                  pattern = r'## Status Proiect.*?(?=\n##|\Z)'
+                  if re.search(pattern, readme_content, re.DOTALL):
+                      readme_content = re.sub(pattern, status_section.rstrip(), readme_content, flags=re.DOTALL)
+                  else:
+                      # Add status section before the end
+                      readme_content = readme_content.rstrip() + "\n\n" + status_section
+
+                  # Write updated README
+                  with open('README.md', 'w', encoding='utf-8') as f:
+                      f.write(readme_content)
+
+                  print("📝 README updated with current project status")
+                  EOF
+
+            - name: Commit changes
+              run: |
+                  git config --local user.email "action@github.com"
+                  git config --local user.name "GitHub Action"
+                  git add README.md project_metadata.json
+                  git diff --staged --quiet || git commit -m "Auto-update: project status and metadata
+
+                  - Updated README with current photo processing progress
+                  - Generated project metadata
+                  - Background removal and optimization completed"
+
+            - name: Push changes
+              uses: actions/checkout@v4
+              with:
+                  github_token: ${{ secrets.GITHUB_TOKEN }}
+                  branch: ${{ github.ref }}
