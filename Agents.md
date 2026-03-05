@@ -1,17 +1,47 @@
 # Agents.md - Ghid pentru Agenți AI
 
-## ### Scan.ps1
+Acest proiect vizează digitalizarea și catalogarea pozelor dintr-un album foto cu un set complet de script-uri PowerShell pentru automatizare. Obiectivul este crearea unei arhive digitale accesibile și bine organizate pentru păstrarea amintirilor.
 
-**Funcție:** Scanare avansată cu configurare flexibilă
+## 📚 Documentație și Resurse
 
-- **Alegere driver:** TWAIN/WIA/eSCL pentru diferite tipuri de scanere
-- **Configurare completă:** DPI, BitDepth, PageSize
-- **Dimensiuni personalizate:** Suport pentru orice dimensiune (ex: "4x6in", "100x150mm")
-- **Sistem ENV:** Persistența setărilor între sesiuni
-- **Opțiuni avansate:** Continuare/Oprire/Rescanează poza curentă
-- **Optimizare:** Scanare doar a zonei necesare, nu toată paginaroiectului
+**Documentația detaliată se găsește în folderul `Docs/`:**
 
-Acest proiect vizează digitalizarea și catalogarea pozelor dintr-un album foto. Obiectivul este crearea unei arhive digitale accesibile și bine organizate pentru păstrarea amintirilor.
+- **Ghiduri pentru scripturi**: README-uri specifice pentru fiecare script (BatchScan-README.md, README-Extract-Photos.md, etc.)
+- **Exemple practice**: EXEMPLU-UTILIZARE-Extract.md, QUICK-START-Extract.md, BatchScan-Examples.md
+- **Ghiduri de implementare**: GHID-IMPLEMENTARE.md, Script-Comparison.md
+- **Optimizări și soluții**: LISTA-OPTIMIZARI.md, OPTIMIZARI-MULTISCAN.md, SOLUTIE-EXTRAGERE-AUTOMAT.md
+- **Configurații hardware**: Samsung_M2070_Config.md, Quick-Start-Guide.md
+- **Rezumat și documentație**: REZUMAT-OPTIMIZARI.md, README-EXTRAGERE-AUTOMAT.md, README-ScanUtils.md
+
+**Pentru informații rapide, consultați:**
+
+- `README.md` în rădăcină pentru prezentare generală
+- Acest fișier (`Agents.md`) pentru ghid detaliat pentru agenți AI
+
+## Prezentare Generală Script-uri
+
+Proiectul conține **11 script-uri PowerShell și Python** specializate pentru diferite aspecte ale digitalizării:
+
+### Script-uri de Scanare
+
+- **Scan-Simple.ps1**: Scanare interactivă optimizată (300 DPI + compresie)
+- **Scan.ps1**: Scanare avansată cu configurare flexibilă (TWAIN/WIA/eSCL)
+- **MultiScan.ps1**: Scanare în lot cu extragere automată (versiune optimizată disponibilă)
+- **ReScan.ps1**: Rescanare poze individuale cu backup automat
+
+### Script-uri de Procesare
+
+- **Extract-Photos.ps1**: **NOU!** Extragere automată fotografii individuale din scanare multiplu (PowerShell + ImageMagick)
+- **extract_photos_cv.py**: **NOU!** Extragere automată cu detecție precisă (Python + OpenCV)
+- **Process-Images.ps1**: Autocrop și optimizare imagini (fără eliminare background)
+- **OCR-Batch.ps1**: Extragere text cu Tesseract OCR
+- **Process-PDFs.ps1**: Optimizare și compresie PDF-uri
+
+### Script-uri de Administrare și Module
+
+- **Setup-System.ps1**: Verificare și configurare sistem completă
+- **ScanUtils.psm1**: Modul PowerShell cu funcții reutilizabile pentru scanare
+- **scan_defaults.env**: Fișier de configurație persistentă (JSON)
 
 ## Context și Domeniu
 
@@ -39,6 +69,31 @@ Acest proiect vizează digitalizarea și catalogarea pozelor dintr-un album foto
 - Verifică instalarea NAPS2, ImageMagick
 - Detectează scanner Samsung M2070
 - Oferă instrucțiuni pentru instalări lipsă
+
+### ScanUtils.psm1 (NOU - Modul Reutilizabil)
+
+**Funcție:** Modul PowerShell cu funcții comune pentru toate script-urile
+
+- **11 funcții reutilizabile**: Get-ScanDefaults, Save-ScanDefaults, Select-ScanDriver, etc.
+- **Eliminare cod duplicat**: -300 linii din script-uri multiple
+- **Performanță îmbunătățită**: Procesare paralelă, cache informații imagini
+- **Testabil**: Funcții izolate ușor de testat
+
+**Funcții disponibile:**
+
+```powershell
+Get-ScanDefaults        # Încarcă setări din ENV
+Save-ScanDefaults       # Salvează setări în ENV
+Get-Naps2Path           # Verifică NAPS2
+Select-ScanDriver       # Alegere driver interactivă
+Select-ScanDevice       # Alegere dispozitiv interactivă
+Get-ScanSettings        # Configurare setări scanare
+Optimize-PngImage       # Optimizare PNG cu compresie
+Get-ImageInfo           # Extrage dimensiuni imagine
+New-AlbumStructure      # Creează structură foldere
+Get-LastPhotoNumber     # Detectează ultima poză
+Show-ScanProgress       # Progress bar pentru operații lungi
+```
 
 ### Scan-Simple.ps1
 
@@ -112,22 +167,36 @@ Pentru fiecare album, extrage și structurează:
 
 ### 3. Procesare Imagini
 
-#### Configurare Procesare pentru Eliminare Background
+#### Configurare Procesare pentru AUTOCROP (NU eliminare background alb)
 
 ```bash
-# ImageMagick pentru eliminare background gol
-magick input.png -trim +repage -background white -alpha off output.png
+# ImageMagick pentru autocrop - decupează zona cu conținut
+magick input.png -trim +repage output.png
 
-# Optimizare pentru dimensiune
-magick input.png -resize 1920x1080\> -quality 85 output.jpg
+# Redimensionare la maximum 1920x1080
+magick input.png -resize 1920x1080\> output.png
+
+# Optimizare calitate PNG
+magick input.png -quality 85 -strip output.png
 ```
 
-#### Post-procesare Imagini
+#### Post-procesare Imagini cu Process-Images.ps1
 
-- Eliminare background gol automat
-- Optimizare pentru dimensiune și calitate
-- Păstrare metadate originale (dacă există)
-- Redenumire conform convențiilor
+- **AUTOCROP**: Decupează automat zona cu conținut din scanare mare (trim)
+- **Redimensionare**: Maximum 1920x1080 pixeli pentru optimizare
+- **Compresie**: PNG la 85-100% calitate configurabilă
+- **⚠️ CLARIFICARE**: Process-Images.ps1 face AUTOCROP (decupare), NU eliminare background alb
+- **Pentru eliminare background alb complet**: Folosește Photoshop/GIMP/Remove.bg sau AI tools
+
+#### OCR și Extragere Text
+
+```bash
+# Tesseract OCR pentru română + engleză
+tesseract input.png output -l eng+ron --psm 6
+
+# Batch OCR cu OCR-Batch.ps1
+.\Scripts\OCR-Batch.ps1 -InputFolder "Album1\Familie\Processed" -Language "eng+ron"
+```
 
 ### 4. Structurare Conținut
 
@@ -275,6 +344,8 @@ def process_photo(image_path):
 3. **Completitudine**: Nu omite metadata importante
 4. **Standardizare**: Respectă formatele JSON/YAML definite
 5. **Contextualizare**: Ține cont de contextul albumului
+6. **Modularitate**: Folosește `ScanUtils.psm1` pentru funcții comune (NEW!)
+7. **Performanță**: Procesare paralelă când este posibil (NEW!)
 
 ## Tratarea Erorilor Comuna
 
@@ -286,13 +357,95 @@ def process_photo(image_path):
 
 ### Configurări Specifice
 
+#### scan_defaults.env - Configurare Persistentă
+
+```json
+{
+  "LastUsed": "2025-09-29 23:52:43",
+  "Device": "Samsung M2070 Series",
+  "BitDepth": "color",
+  "PageSize": "4.13x5.83in",
+  "DPI": 300,
+  "Driver": "twain"
+}
+```
+
+#### ImageMagick_Config pentru Process-Images.ps1
+
 ```yaml
-ImageMagick_Config:
-  Trim: true
-  Background: white
-  Alpha: off
-  Resize: 1920x1080>
-  Quality: 85
+Autocrop_Config:
+  Trim: true # Decupare automată zonă conținut
+  MaxWidth: 1920 # Redimensionare lățime maximă
+  MaxHeight: 1080 # Redimensionare înălțime maximă
+  Quality: 100 # Calitate PNG (85-100)
+  Strip: true # Eliminare metadata EXIF
+```
+
+#### OCR_Config pentru OCR-Batch.ps1
+
+```yaml
+Tesseract_Config:
+  Language: "eng+ron" # Engleză + Română
+  PSM: 6 # Page Segmentation Mode
+  Output: ["txt", "pdf"] # Formate output
+```
+
+#### PDF_Config pentru Process-PDFs.ps1
+
+```yaml
+Ghostscript_Config:
+  Quality: 100 # Calitate compresie
+  DPI: 300 # Rezoluție imagini
+  Settings: "/ebook" # Profil optimizare
+```
+
+## Workflow Complet pentru Agenți AI
+
+### 1. Inițializare Proiect
+
+```powershell
+.\Scripts\Setup-System.ps1  # Verificare sistem complet
+```
+
+### 2. Scanare (Alegere script pe baza nevoilor)
+
+```powershell
+# Pentru începători sau albume mici
+.\Scripts\Scan-Simple.ps1
+
+# Pentru scanare în lot
+.\Scripts\MultiScan.ps1
+
+# Pentru configurare avansată
+.\Scripts\Scan.ps1
+
+# Pentru rescanare poză specifică
+.\Scripts\ReScan.ps1
+```
+
+### 3. Procesare Completă
+
+```powershell
+# NOU! Extragere automată fotografii din scanare multiplu
+.\Scripts\Extract-Photos.ps1 `
+    -InputImage "Album1\scan_multiplu.png" `
+    -AlbumName "Familie" `
+    -Optimize
+
+# Sau cu Python + OpenCV pentru detecție precisă
+python .\Scripts\extract_photos_cv.py `
+    Album1\scan_multiplu.png `
+    -n Familie `
+    --visualize
+
+# Autocrop și optimizare
+.\Scripts\Process-Images.ps1 -InputFolder "Album1\Familie\Raw"
+
+# OCR pentru extragere text
+.\Scripts\OCR-Batch.ps1 -InputFolder "Album1\Familie\Processed"
+
+# Procesare PDF-uri (dacă este cazul)
+.\Scripts\Process-PDFs.ps1 -InputFolder "PDFs"
 ```
 
 Acest ghid este actualizat periodic. Pentru sugestii de îmbunătățire, creați un issue în repository.

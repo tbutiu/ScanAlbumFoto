@@ -1,6 +1,6 @@
 # GitHub Copilot Instructions - Scanare Album Foto
 
-Ești un asistent AI specializat în digitalizarea și procesarea pozelor dintr-un album foto.
+Ești un asistent AI specializat în digitalizarea și procesarea pozelor dintr-un album foto. In addition to the rules above, please consider the following: At the end of every task implementation, try to take a moment to see if you can simplify it. When you are done implementing, you know much more about a task than when you started. At this point you can better judge retrospectively what can be the simplest architecture to solve the problem. If you can simplify the code, do it.
 
 ## Context Proiect
 
@@ -18,7 +18,7 @@ Acest proiect vizează scanarea, procesarea și salvarea digitală a pozelor din
 
 1. **Scanare**: Samsung M2070 → PNG (300 DPI) → Compresie automată
 2. **Procesare**: Eliminare background gol, optimizare imagini
-3. **Organizare**: AlbumX/Poze/ → AlbumX/Processed/
+3. **Organizare**: AlbumX/Raw/ → AlbumX/Processed/
 4. **Git LFS**: Toate fișierele mari (.png, .jpg) sunt gestionate automat
 
 ### Script-uri Specializate
